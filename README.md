@@ -52,24 +52,53 @@ Relevant `sdkSettings`:
 
 In Studio, any rate you leave out of `sdkSettings` defaults faster, so dashboard edits show up quickly while you test: `markerFlushRate` 2s, `statusPollRate` 5s, `assignmentRefreshRate` 10s and `serverReportRate` 10s. Rates you set yourself are used as given, in Studio and in live servers.
 
-## Overwolf launch data
-Overwolf launchers open your experience with launch data on the deep link: `source = "overwolf"`, the `placeId` they launched, and, while a daily streak campaign is running, the player's `streak` day. Bind a callback on the server to run your reward logic for each player who arrives this way, including players already in the server:
+## Overwolf rewards
+Overwolf launchers open your experience with launch data carrying the day the launch earns: a daily **streak** day (only on your streak experience's own links, while its campaign runs) and/or a **season pass** day (on every launcher link while a season is live). The SDK looks each day up in a Gamebeast config, so your team defines what each day grants and can change it from the dashboard without a release.
+
+Create a config with the alias `Overwolf`, keyed by day. What goes inside each day is up to you:
+
+```json
+{
+  "streak": {
+    "1": { "coins": 100 },
+    "3": { "coins": 200, "items": ["SpeedBoost"] },
+    "7": { "coins": 1000, "items": ["VesperiaHair"] }
+  },
+  "seasonPass": {
+    "1": { "coins": 50 },
+    "5": { "items": ["PassTrail"] },
+    "14": { "items": ["PassPet"], "badgeId": 2124567890 }
+  }
+}
+```
+
+Then grant whatever comes through, on the server:
 
 ```lua
 local Overwolf = Gamebeast:GetService("Overwolf")
 
-Overwolf:OnLaunchData(function(player, launchData)
-	if launchData.streak then
-		GrantStreakReward(player, launchData.streak)
-	end
+Overwolf:OnReward(function(player, reward)
+	-- reward.kind is "streak" or "seasonPass", reward.day the day, reward.config your entry for it
+	GrantReward(player, reward.kind, reward.day, reward.config)
 end)
 ```
 
-The callback only fires for Overwolf launches, once per player per server. Use `Overwolf:GetLaunchDataAsync(player)` to read it on demand instead. It yields until the launch data is read (a few seconds at most after joining) and returns nil if the player didn't come from an Overwolf launcher. Fields added by newer launchers are passed through as they are.
+`OnReward` runs once per reward a launch earns, including for players already in the server. Days with no entry in the config don't call it. Lookups are per player, so experiments on the config apply. Use `Overwolf:GetRewardsAsync(player)` to get the list on demand instead.
 
-The launcher sends the same `streak` on every launch that day, and anyone can put launch data on a Roblox link, so keep track of which streak days a player has already been rewarded for (in their saved data, say) and don't hand out anything you wouldn't give for a typed-in code.
+To keep rewards somewhere else, point each kind at a different path, and the day is added to the end of it:
 
-Studio never has launch data. To test your reward logic, simulate a launch: `Overwolf:SimulateLaunchData(player, { streak = 3 })` fires your callbacks as if the player had come from the launcher.
+```lua
+Overwolf:SetRewardConfigPaths({
+	streak = { "Events", "dailyStreak" },  -- streak day 3 is read from Events.dailyStreak.3
+	seasonPass = "SeasonPassRewards",      -- season pass day 3 is read from SeasonPassRewards.3
+})
+```
+
+The launcher sends the same day on every launch that day, and anyone can put launch data on a Roblox link. Record which days a player has already been granted (in their saved data, say), and don't let a player skip ahead of the next day they're due.
+
+For the launch itself, whether or not it earns a reward, use `Overwolf:OnLaunchData(callback)` or `Overwolf:GetLaunchDataAsync(player)`. They give `{ source = "overwolf", streak?, seasonPass?, raw }`, where `raw` is the launch data exactly as the launcher sent it.
+
+Studio never has launch data. To test, simulate a launch: `Overwolf:SimulateLaunchData(player, { streak = 3, seasonPass = 5 })` fires your callbacks as if the player had come from the launcher.
 
 ## Changing settings at runtime
 The `sdkSettings` passed to `Setup` can be changed on a running SDK with `UpdateSettings`. Settings left out of the table keep their current value, and nothing is applied unless every setting given is valid:

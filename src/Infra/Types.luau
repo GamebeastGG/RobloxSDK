@@ -102,18 +102,35 @@ export type CohortsService = {
 	GetCohortMembershipStatusAsync : (self : CohortsService, cohortName : string, userIds : { number }) -> { [ number ] : boolean }
 }
 
--- Sent by Overwolf launchers on the deep link. Fields from newer launchers pass through, so check for
--- them rather than assuming this is everything.
+-- What an Overwolf launcher sent, decoded. Days are whole numbers from 1 up.
 export type OverwolfLaunchData = {
 	source : "overwolf",
-	-- The place the launcher opened, as a string
-	placeId : string?,
-	-- The player's day in the launcher's daily play streak for this game, while a streak campaign runs
+	-- The streak day this launch earns. Only on the streak experience's own links, while its campaign runs
 	streak : number?,
-	[string] : any,
+	-- The season pass day this launch earns. On every launcher link while a season is live
+	seasonPass : number?,
+	-- The launch data exactly as sent, including fields from newer launchers
+	raw : { [string] : any },
+}
+
+export type OverwolfRewardKind = "streak" | "seasonPass"
+
+-- A launch data day looked up in its reward config. `config` is whatever the game's team put there.
+export type OverwolfReward = {
+	kind : OverwolfRewardKind,
+	day : number,
+	config : any,
+}
+
+export type OverwolfRewardConfigPaths = {
+	streak : (string | { string })?,
+	seasonPass : (string | { string })?,
 }
 
 export type OverwolfService = {
+	OnReward : (self : OverwolfService, callback : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> ()) -> RBXScriptConnection,
+	GetRewardsAsync : (self : OverwolfService, player : Player) -> { OverwolfReward },
+	SetRewardConfigPaths : (self : OverwolfService, paths : OverwolfRewardConfigPaths) -> (),
 	OnLaunchData : (self : OverwolfService, callback : (player : Player, launchData : OverwolfLaunchData) -> ()) -> RBXScriptConnection,
 	GetLaunchDataAsync : (self : OverwolfService, player : Player) -> OverwolfLaunchData?,
 	SimulateLaunchData : (self : OverwolfService, player : Player, launchData : { [string] : any }?) -> (),

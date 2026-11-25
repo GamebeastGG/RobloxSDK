@@ -1,7 +1,8 @@
 --[[
-    Unit tests for reading Overwolf launcher launch data. The launcher sends
-    `{ source = "overwolf", placeId = "<id>", streak = <day>? }`, and anyone can put launch data on a
-    Roblox link, so anything else has to be ignored or dropped. No dashboard interaction required.
+    Unit tests for reading Overwolf launcher launch data. Launchers send
+    `{ source = "o", st = <day>?, sp = <day>?, MUIDV2 = <id>? }` (older ones
+    `{ source = "overwolf", placeId, streak? }`), and anyone can put launch data on a Roblox link, so
+    anything else has to be ignored or dropped. No dashboard interaction required.
 ]]
 
 return function()
@@ -15,53 +16,99 @@ return function()
     end
 
     describe("Normalize", function()
-        it("should pass through what the launcher sends", function()
-            local data = normalize({ source = "overwolf", placeId = "123", streak = 3 })
+        it("should read the streak and season pass days the launcher sends", function()
+            local data = normalize({ source = "o", st = 3, sp = 12, MUIDV2 = "abc" })
             expect(data).to.be.ok()
             expect(data.source).to.equal("overwolf")
-            expect(data.placeId).to.equal("123")
             expect(data.streak).to.equal(3)
+            expect(data.seasonPass).to.equal(12)
+            expect(data.raw.MUIDV2).to.equal("abc")
         end)
 
-        it("should treat a launch with no streak campaign as an Overwolf launch", function()
-            local data = normalize({ source = "overwolf", placeId = "123" })
+        it("should read either day on its own", function()
+            expect(normalize({ source = "o", sp = 1 }).streak).to.equal(nil)
+            expect(normalize({ source = "o", sp = 1 }).seasonPass).to.equal(1)
+            expect(normalize({ source = "o", st = 2 }).seasonPass).to.equal(nil)
+        end)
+
+        it("should treat a launch with no days as an Overwolf launch", function()
+            local data = normalize({ source = "o" })
             expect(data).to.be.ok()
             expect(data.streak).to.equal(nil)
+            expect(data.seasonPass).to.equal(nil)
+        end)
+
+        it("should read launch data from launchers before the short format", function()
+            local data = normalize({ source = "overwolf", placeId = "123", streak = 4 })
+            expect(data.streak).to.equal(4)
+            expect(data.raw.placeId).to.equal("123")
         end)
 
         it("should ignore launch data from anything but an Overwolf launcher", function()
             expect(normalize(nil)).to.equal(nil)
-            expect(normalize("overwolf")).to.equal(nil)
-            expect(normalize({ placeId = "123", streak = 3 })).to.equal(nil)
-            expect(normalize({ source = "web", streak = 3 })).to.equal(nil)
+            expect(normalize("o")).to.equal(nil)
+            expect(normalize({ st = 3, sp = 1 })).to.equal(nil)
+            expect(normalize({ source = "web", st = 3 })).to.equal(nil)
             expect(normalize({ _gbDeeplink = { deeplinkId = "abc" } })).to.equal(nil)
         end)
 
-        it("should keep fields from newer launchers", function()
-            local data = normalize({ source = "overwolf", placeId = "123", pass = { tier = 2 } })
-            expect(data.pass.tier).to.equal(2)
+        it("should keep fields from newer launchers in raw", function()
+            expect(normalize({ source = "o", pass = { tier = 2 } }).raw.pass.tier).to.equal(2)
         end)
 
-        it("should turn a numeric place id into a string", function()
-            expect(normalize({ source = "overwolf", placeId = 123 }).placeId).to.equal("123")
-            expect(normalize({ source = "overwolf", placeId = { 1 } }).placeId).to.equal(nil)
-        end)
-
-        it("should only keep a streak that is a whole number of days", function()
-            expect(normalize({ source = "overwolf", streak = "4" }).streak).to.equal(4)
-            expect(normalize({ source = "overwolf", streak = 0 }).streak).to.equal(nil)
-            expect(normalize({ source = "overwolf", streak = -2 }).streak).to.equal(nil)
-            expect(normalize({ source = "overwolf", streak = 1.5 }).streak).to.equal(nil)
-            expect(normalize({ source = "overwolf", streak = math.huge }).streak).to.equal(nil)
-            expect(normalize({ source = "overwolf", streak = 0 / 0 }).streak).to.equal(nil)
-            expect(normalize({ source = "overwolf", streak = "lots" }).streak).to.equal(nil)
+        it("should only keep days that are whole numbers from 1 up", function()
+            expect(normalize({ source = "o", st = "4" }).streak).to.equal(4)
+            expect(normalize({ source = "o", st = 0 }).streak).to.equal(nil)
+            expect(normalize({ source = "o", sp = -2 }).seasonPass).to.equal(nil)
+            expect(normalize({ source = "o", sp = 1.5 }).seasonPass).to.equal(nil)
+            expect(normalize({ source = "o", st = math.huge }).streak).to.equal(nil)
+            expect(normalize({ source = "o", st = 0 / 0 }).streak).to.equal(nil)
+            expect(normalize({ source = "o", sp = "lots" }).seasonPass).to.equal(nil)
         end)
 
         it("should not change the table it was given", function()
-            local raw = { source = "overwolf", placeId = 123, streak = "2" }
+            local raw = { source = "o", st = "2" }
             normalize(raw)
-            expect(raw.placeId).to.equal(123)
-            expect(raw.streak).to.equal("2")
+            expect(raw.source).to.equal("o")
+            expect(raw.st).to.equal("2")
+        end)
+    end)
+
+    describe("SetRewardConfigPaths", function()
+        afterEach(function()
+            InternalOverwolf:SetRewardConfigPaths({
+                streak = { "Overwolf", "streak" },
+                seasonPass = { "Overwolf", "seasonPass" },
+            })
+        end)
+
+        it("should default to the Overwolf config", function()
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("streak"), ".")).to.equal("Overwolf.streak")
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("seasonPass"), ".")).to.equal("Overwolf.seasonPass")
+        end)
+
+        it("should change only the kinds it's given", function()
+            Overwolf:SetRewardConfigPaths({ streak = { "Events", "dailyStreak" } })
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("streak"), ".")).to.equal("Events.dailyStreak")
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("seasonPass"), ".")).to.equal("Overwolf.seasonPass")
+        end)
+
+        it("should take a bare config name", function()
+            Overwolf:SetRewardConfigPaths({ seasonPass = "SeasonPassRewards" })
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("seasonPass"), ".")).to.equal("SeasonPassRewards")
+        end)
+
+        it("should reject unknown kinds and bad paths without changing anything", function()
+            expect(function()
+                Overwolf:SetRewardConfigPaths({ streak = { "Events" }, battlePass = { "X" } })
+            end).to.throw()
+            expect(function()
+                Overwolf:SetRewardConfigPaths({ streak = {} })
+            end).to.throw()
+            expect(function()
+                Overwolf:SetRewardConfigPaths({ streak = { "Events", 3 } })
+            end).to.throw()
+            expect(table.concat(InternalOverwolf:GetRewardConfigPath("streak"), ".")).to.equal("Overwolf.streak")
         end)
     end)
 
@@ -69,6 +116,9 @@ return function()
         it("should require a callback", function()
             expect(function()
                 Overwolf:OnLaunchData(nil)
+            end).to.throw()
+            expect(function()
+                Overwolf:OnReward(nil)
             end).to.throw()
         end)
 
@@ -83,18 +133,18 @@ return function()
             local received = {}
             local connection = Overwolf:OnLaunchData(function(launchedPlayer, launchData)
                 if launchedPlayer == player then
-                    table.insert(received, launchData.streak)
+                    table.insert(received, launchData)
                 end
             end)
 
-            Overwolf:SimulateLaunchData(player, { streak = 3 })
+            Overwolf:SimulateLaunchData(player, { st = 3, seasonPass = 7 })
             task.wait()
             connection:Disconnect()
 
-            expect(received[1]).to.equal(2)
-            expect(received[2]).to.equal(3)
-            expect(Overwolf:GetLaunchDataAsync(player).streak).to.equal(3)
-            expect(Overwolf:GetLaunchDataAsync(player).placeId).to.equal(tostring(game.PlaceId))
+            expect(received[1].streak).to.equal(2)
+            expect(received[2].streak).to.equal(3)
+            expect(received[2].seasonPass).to.equal(7)
+            expect(Overwolf:GetLaunchDataAsync(player).seasonPass).to.equal(7)
         end)
 
         it("should give each callback its own copy", function()

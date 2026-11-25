@@ -5,8 +5,9 @@
     Overwolf.luau
 
     Description:
-        Public API module for Overwolf Service. Lets an experience react to players who were
-        launched into it by an Overwolf launcher, such as granting daily streak rewards.
+        Public API module for Overwolf Service. Lets an experience reward players launched into it
+        by an Overwolf launcher, for their daily streak and season pass days, from rewards its team
+        defines in a Gamebeast config.
 
 --]]
 
@@ -23,14 +24,46 @@ local InternalOverwolf = require(script.Parent.Parent.Modules.InternalOverwolf) 
 --= Types =--
 
 type OverwolfLaunchData = Types.OverwolfLaunchData
+type OverwolfReward = Types.OverwolfReward
 
 --= API Functions =--
 
 --[[
+    Calls `callback(player, reward, launchData)` for each reward a player's Overwolf launch earns,
+    including for players already in the server. The launcher sends a streak day and/or a season pass
+    day, and each is looked up in its reward config, by default the "Overwolf" config at
+    `streak.<day>` and `seasonPass.<day>`. `reward.config` is whatever you put there. Days with no
+    entry don't call it.
+
+    The launcher sends the same day on every launch that day, and anyone can put launch data on a
+    link, so record which days a player has been granted and don't skip them ahead.
+]]
+function Overwolf:OnReward(callback : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> ()) : RBXScriptConnection
+    assert(type(callback) == "function", "Overwolf:OnReward expects a callback function.")
+    return InternalOverwolf:OnReward(callback)
+end
+
+--[[
+    Yields until the player's launch data has been read and configs have loaded, then returns the
+    rewards it earns (see OnReward). Empty if they weren't launched by an Overwolf launcher.
+]]
+function Overwolf:GetRewardsAsync(player : Player) : { OverwolfReward }
+    return InternalOverwolf:GetRewardsAsync(player)
+end
+
+--[[
+    Points a reward kind at a different config path, for when the defaults don't suit. The day is
+    added to the end of the path: `{ "Events", "dailyStreak" }` looks streak day 3 up at
+    `Events.dailyStreak.3`. Kinds left out keep their path. Call it before rewards come in.
+]]
+function Overwolf:SetRewardConfigPaths(paths : Types.OverwolfRewardConfigPaths)
+    InternalOverwolf:SetRewardConfigPaths(paths)
+end
+
+--[[
     Calls `callback(player, launchData)` once for every player launched by an Overwolf launcher,
-    including players already in the server. Players who joined any other way never trigger it.
-    Launch data can be put on a link by anyone, so treat it as a claim from the player: a returning
-    player sends the same `streak` on every launch that day, so record what you've granted.
+    including players already in the server, whether or not their launch earns a reward. For rewards,
+    use OnReward.
 ]]
 function Overwolf:OnLaunchData(callback : (player : Player, launchData : OverwolfLaunchData) -> ()) : RBXScriptConnection
     assert(type(callback) == "function", "Overwolf:OnLaunchData expects a callback function.")
@@ -47,8 +80,8 @@ end
 
 --[[
     Studio only. Studio never has launch data, so this treats the player as launched by an Overwolf
-    launcher with the given fields, firing `OnLaunchData` callbacks. `source` is set for you and
-    `placeId` defaults to the current place: `Overwolf:SimulateLaunchData(player, { streak = 3 })`.
+    launcher with the given days, firing OnLaunchData and OnReward callbacks:
+    `Overwolf:SimulateLaunchData(player, { streak = 3, seasonPass = 5 })`.
 ]]
 function Overwolf:SimulateLaunchData(player : Player, launchData : { [string] : any }?)
     InternalOverwolf:SimulateLaunchData(player, launchData)
