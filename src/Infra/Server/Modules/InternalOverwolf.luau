@@ -19,9 +19,13 @@
         Each day is looked up in a config the game's team defines (by default the "Overwolf" config,
         at `streak.<day>` and `seasonPass.<day>`), and whatever they put there is handed to
         OnReward handlers, once. Grants are recorded per player in a DataStore (in memory in
-        Studio) as the last day granted per kind. A day that differs from it is granted: higher is
-        the next day, lower means the launcher reset the streak or started a new season. The same
-        day again, like a relaunch that day, is skipped.
+        Studio):
+        - Streak: the last day granted. Only the day sent is looked up. A different day is granted
+          (higher is the next day, lower is a reset streak), and the same day again is skipped.
+        - Season pass: the days granted this season. `sp` is the player's progress across every
+          game in the pass, and a reward unlocked at an earlier position is claimed whenever they
+          next play this game, so every configured day up to `sp` not yet granted is granted. A
+          lower `sp` than a day already granted means a new season began, and the record starts over.
 
 --]]
 
@@ -91,7 +95,7 @@ local RewardHandlers = {} :: { RewardHandler }
 -- Players whose current launch has been through the reward handlers
 local ProcessedPlayers = {} :: { [Player] : boolean }
 -- The last day granted per kind, by user id. Studio keeps it in memory so each session starts fresh
-local StudioClaims = {} :: { [string] : { [string] : number } }
+local StudioClaims = {} :: { [string] : any }
 local ClaimStore : DataStore? = nil
 
 local ProcessRewards : (player : Player) -> ()
@@ -141,11 +145,13 @@ local function SetLaunchData(player : Player, launchData : OverwolfLaunchData?)
 end
 
 -- Runs `transform` on the player's claim record atomically. It returns the new record, or nil to keep it
-local function UpdateClaims(player : Player, transform : (record : { [string] : number }) -> { [string] : number }?) : boolean
+type ClaimRecord = { streak : number?, seasonPass : { number }? }
+
+local function UpdateClaims(player : Player, transform : (record : ClaimRecord) -> ClaimRecord?) : boolean
     local key = tostring(player.UserId)
 
     if RunService:IsStudio() then
-        local updated = transform(table.clone(StudioClaims[key] or {}))
+        local updated = transform(DeepCopy(StudioClaims[key] or {}))
         if updated then
             StudioClaims[key] = updated
         end
@@ -168,19 +174,46 @@ local function UpdateClaims(player : Player, transform : (record : { [string] : 
     return success
 end
 
--- Reserves the reward for the player. Returns whether it can be granted, and the day to roll back to
-local function ReserveReward(player : Player, reward : OverwolfReward) : (boolean, number?)
+local function GetGrantedSeasonDays(record : ClaimRecord) : { number }
+    return if type(record.seasonPass) == "table" then record.seasonPass else {}
+end
+
+-- Reserves the reward for the player. Returns whether it can be granted, and the streak day to roll back to
+local function ReserveReward(player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) : (boolean, number?)
     local reserved = false
     local previousDay = nil
 
     local success = UpdateClaims(player, function(record)
-        previousDay = record[reward.kind]
-        reserved = previousDay ~= reward.day
-        if not reserved then
-            return nil
+        reserved = false
+
+        if reward.kind == "seasonPass" then
+            local granted = GetGrantedSeasonDays(record)
+
+            -- Progress below a day already granted means a new season began
+            local seasonDay = launchData.seasonPass or 0
+            for _, day in granted do
+                if day > seasonDay then
+                    granted = {}
+                    break
+                end
+            end
+
+            if table.find(granted, reward.day) then
+                return nil
+            end
+
+            table.insert(granted, reward.day)
+            record.seasonPass = granted
+        else
+            previousDay = record.streak
+            if previousDay == reward.day then
+                return nil
+            end
+
+            record.streak = reward.day
         end
 
-        record[reward.kind] = reward.day
+        reserved = true
         return record
     end)
 
@@ -189,12 +222,24 @@ end
 
 local function ReleaseReward(player : Player, reward : OverwolfReward, previousDay : number?)
     UpdateClaims(player, function(record)
+        if reward.kind == "seasonPass" then
+            local granted = GetGrantedSeasonDays(record)
+            local index = table.find(granted, reward.day)
+            if not index then
+                return nil
+            end
+
+            table.remove(granted, index)
+            record.seasonPass = granted
+            return record
+        end
+
         -- Only if nothing has claimed a different day since
-        if record[reward.kind] ~= reward.day then
+        if record.streak ~= reward.day then
             return nil
         end
 
-        record[reward.kind] = previousDay
+        record.streak = previousDay
         return record
     end)
 end
@@ -229,7 +274,7 @@ function ProcessRewards(player : Player)
                 return
             end
 
-            local reserved, previousDay = ReserveReward(player, reward)
+            local reserved, previousDay = ReserveReward(player, reward, launchData)
             if not reserved then
                 continue
             end
@@ -301,8 +346,10 @@ function InternalOverwolf:GetRewardConfigPath(kind : OverwolfRewardKind) : { str
 end
 
 --[[
-    Looks up each day in the launch data in its reward config, for this player (so experiments
-    apply). Days with no entry in the config are left out. Yields until configs have loaded.
+    Looks up the launch data's days in their reward configs, for this player (so experiments apply).
+    Streak: the entry for that day. Season pass: every entry up to that day, lowest first, since
+    rewards unlocked earlier are claimed whenever the player next plays this game. Days with no
+    entry are left out. Yields until configs have loaded.
 ]]
 function InternalOverwolf:GetRewards(player : Player, launchData : OverwolfLaunchData) : { OverwolfReward }
     local rewards = {}
@@ -320,6 +367,30 @@ function InternalOverwolf:GetRewards(player : Player, launchData : OverwolfLaunc
             if not WarnedMissingConfigs[path[1]] then
                 WarnedMissingConfigs[path[1]] = true
                 Utilities.GBWarn(`An Overwolf {kind} day arrived, but there's no "{path[1]}" config to look its reward up in. Create it in the Gamebeast dashboard, or point Overwolf:SetRewardConfigPaths at yours.`)
+            end
+            continue
+        end
+
+        if kind == "seasonPass" then
+            local entries = InternalConfigs:Get(player, path)
+            if type(entries) ~= "table" then
+                continue
+            end
+
+            -- Keyed by day, as strings from the dashboard ("3") or as an array
+            local unlocked = {}
+            for key, config in entries do
+                local entryDay = tonumber(key)
+                if entryDay and entryDay >= 1 and entryDay % 1 == 0 and entryDay <= day and config ~= nil then
+                    table.insert(unlocked, { kind = kind, day = entryDay, config = DeepCopy(config) })
+                end
+            end
+
+            table.sort(unlocked, function(a, b)
+                return a.day < b.day
+            end)
+            for _, reward in unlocked do
+                table.insert(rewards, reward)
             end
             continue
         end

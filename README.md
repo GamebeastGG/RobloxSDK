@@ -94,7 +94,9 @@ Overwolf:OnReward(onOverwolfReward)
 
 `OnReward` runs once per reward a launch earns, including for players already in the server. Days with no entry in the config don't call it. Lookups are per player, so experiments on the config apply.
 
-The SDK records the last day it granted for each player and kind, in a DataStore (in memory in Studio, so every play session starts fresh). A relaunch the same day sends the same day again and is skipped. A lower day than last time means the streak reset or a new season began, so it's granted. Two servers can't both grant the same day. Anyone can put launch data on a Roblox link, so the SDK can't tell a real day from a made-up one; keep any single day's reward to something you'd be fine giving away.
+A streak day only looks up that day's entry. A season pass day is the player's progress across every game in the pass, and a reward unlocked while they played another game is theirs the next time they play yours. So every season pass entry up to that day is offered, lowest first: a player at day 9 who last played your game on day 2 gets your days 3 and 8.
+
+The SDK records what it has granted for each player, in a DataStore (in memory in Studio, so every play session starts fresh). A relaunch the same day is skipped. A lower streak day means the streak reset, and a season pass day below one already granted means a new season began, so those start over. Two servers can't both grant the same day. Anyone can put launch data on a Roblox link, so the SDK can't tell a real day from a made-up one; keep any single day's reward to something you'd be fine giving away.
 
 To keep rewards somewhere else, point each kind at a different path, and the day is added to the end of it:
 

@@ -35,10 +35,14 @@ type OverwolfReward = Types.OverwolfReward
     `streak.<day>` and `seasonPass.<day>`. `reward.config` is whatever you put there. Days with no
     entry don't call it.
 
+    A season pass day is the player's progress across every game in the pass, so every season pass
+    entry up to it is offered, lowest first: rewards unlocked while they played other games are
+    claimed the next time they play this one. A streak day only offers that day's entry.
+
     The SDK records what it has granted, so the handler only has to grant. A relaunch the same day
-    doesn't call it again, and a lower day than last time (a reset streak or a new season) does. If
-    the handler errors or returns false, the reward isn't recorded and is offered again on the
-    player's next launch. Connect one handler, when the server starts.
+    doesn't call it again. A lower streak day (a reset) or a season pass day below one already granted
+    (a new season) starts over. If the handler errors or returns false, the reward isn't recorded and
+    is offered again on the player's next launch. Connect one handler, when the server starts.
 ]]
 function Overwolf:OnReward(handler : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> boolean?) : RBXScriptConnection
     assert(type(handler) == "function", "Overwolf:OnReward expects a handler function.")
