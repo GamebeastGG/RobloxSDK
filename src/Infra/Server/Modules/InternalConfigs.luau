@@ -351,6 +351,11 @@ function InternalConfigs:SetReady()
 	ConfigReadySignal:Fire()
 end
 
+-- Whether a config with this alias, name or id is loaded. Unlike Get, it doesn't warn when there isn't one.
+function InternalConfigs:HasConfig(identifier : string) : boolean
+	return ResolveConfigId(identifier) ~= nil
+end
+
 function InternalConfigs:WaitForConfigsReady() : true
 	if not ConfigsReady then
 		ConfigReadySignal:Wait()

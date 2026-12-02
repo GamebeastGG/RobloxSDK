@@ -102,6 +102,40 @@ export type CohortsService = {
 	GetCohortMembershipStatusAsync : (self : CohortsService, cohortName : string, userIds : { number }) -> { [ number ] : boolean }
 }
 
-export type Service = ConfigsService | MarkersService | ExperimentsService | CohortsService
+-- What an Overwolf launcher sent, decoded. Days are whole numbers from 1 up.
+export type OverwolfLaunchData = {
+	source : "overwolf",
+	-- The streak day this launch earns. Only on the streak experience's own links, while its campaign runs
+	streak : number?,
+	-- The season pass day this launch earns. On every launcher link while a season is live
+	seasonPass : number?,
+	-- The launch data exactly as sent, including fields from newer launchers
+	raw : { [string] : any },
+}
+
+export type OverwolfRewardKind = "streak" | "seasonPass"
+
+-- A launch data day looked up in its reward config. `config` is whatever the game's team put there.
+export type OverwolfReward = {
+	kind : OverwolfRewardKind,
+	day : number,
+	config : any,
+}
+
+export type OverwolfRewardConfigPaths = {
+	streak : (string | { string })?,
+	seasonPass : (string | { string })?,
+}
+
+export type OverwolfService = {
+	OnReward : (self : OverwolfService, handler : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> boolean?) -> RBXScriptConnection,
+	GetRewardsAsync : (self : OverwolfService, player : Player) -> { OverwolfReward },
+	SetRewardConfigPaths : (self : OverwolfService, paths : OverwolfRewardConfigPaths) -> (),
+	OnLaunchData : (self : OverwolfService, callback : (player : Player, launchData : OverwolfLaunchData) -> ()) -> RBXScriptConnection,
+	GetLaunchDataAsync : (self : OverwolfService, player : Player) -> OverwolfLaunchData?,
+	SimulateLaunchData : (self : OverwolfService, player : Player, launchData : { [string] : any }?) -> (),
+}
+
+export type Service = ConfigsService | MarkersService | ExperimentsService | CohortsService | OverwolfService
 
 return true

@@ -52,6 +52,65 @@ Relevant `sdkSettings`:
 
 In Studio, any rate you leave out of `sdkSettings` defaults faster, so dashboard edits show up quickly while you test: `markerFlushRate` 2s, `statusPollRate` 5s, `assignmentRefreshRate` 10s and `serverReportRate` 10s. Rates you set yourself are used as given, in Studio and in live servers.
 
+## Overwolf rewards
+Overwolf launchers open your experience with launch data carrying the day the launch earns: a daily **streak** day (only on your streak experience's own links, while its campaign runs) and/or a **season pass** day (on every launcher link while a season is live). The SDK looks each day up in a Gamebeast config, so your team defines what each day grants and can change it from the dashboard without a release.
+
+Create a config with the alias `Overwolf`, keyed by day. What goes inside each day is up to you:
+
+```json
+{
+  "streak": {
+    "1": { "coins": 100 },
+    "3": { "coins": 200, "items": ["SpeedBoost"] },
+    "7": { "coins": 1000, "items": ["VesperiaHair"] }
+  },
+  "seasonPass": {
+    "1": { "coins": 50 },
+    "5": { "items": ["PassTrail"] },
+    "14": { "items": ["PassPet"], "badgeId": 2124567890 }
+  }
+}
+```
+
+Then add a server script with your reward function. By the time it runs, the SDK has matched the launch to that day's config entry and checked it hasn't been granted already:
+
+```lua
+local Overwolf = Gamebeast:GetService("Overwolf")
+
+--[[
+	reward.kind    "streak" or "seasonPass"
+	reward.day     the day the launch earned, e.g. 3
+	reward.config  your entry for that day, e.g. { coins = 200, items = { "SpeedBoost" } }
+
+	Return false (or error) if the reward couldn't be granted, e.g. their data hasn't loaded,
+	and it's offered again on their next launch.
+]]
+local function onOverwolfReward(player: Player, reward)
+	-- TODO: grant reward.config
+end
+
+Overwolf:OnReward(onOverwolfReward)
+```
+
+`OnReward` runs once per reward a launch earns, including for players already in the server. Days with no entry in the config don't call it. Lookups are per player, so experiments on the config apply.
+
+A streak day only looks up that day's entry. A season pass day is the player's progress across every game in the pass, and a reward unlocked while they played another game is theirs the next time they play yours. So every season pass entry up to that day is offered, lowest first: a player at day 9 who last played your game on day 2 gets your days 3 and 8.
+
+The SDK records what it has granted for each player, in a DataStore (in memory in Studio, so every play session starts fresh). A relaunch the same day is skipped. A lower streak day means the streak reset, and a season pass day below one already granted means a new season began, so those start over. Two servers can't both grant the same day. Anyone can put launch data on a Roblox link, so the SDK can't tell a real day from a made-up one; keep any single day's reward to something you'd be fine giving away.
+
+To keep rewards somewhere else, point each kind at a different path, and the day is added to the end of it:
+
+```lua
+Overwolf:SetRewardConfigPaths({
+	streak = { "Events", "dailyStreak" },  -- streak day 3 is read from Events.dailyStreak.3
+	seasonPass = "SeasonPassRewards",      -- season pass day 3 is read from SeasonPassRewards.3
+})
+```
+
+For the launch itself, whether or not it earns a reward, use `Overwolf:OnLaunchData(callback)` or `Overwolf:GetLaunchDataAsync(player)`. They give `{ source = "overwolf", streak?, seasonPass?, raw }`, where `raw` is the launch data exactly as the launcher sent it.
+
+Studio never has launch data. To test, simulate a launch: `Overwolf:SimulateLaunchData(player, { streak = 3, seasonPass = 5 })` fires your callbacks as if the player had come from the launcher.
+
 ## Changing settings at runtime
 The `sdkSettings` passed to `Setup` can be changed on a running SDK with `UpdateSettings`. Settings left out of the table keep their current value, and nothing is applied unless every setting given is valid:
 
