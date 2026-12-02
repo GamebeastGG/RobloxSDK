@@ -72,18 +72,29 @@ Create a config with the alias `Overwolf`, keyed by day. What goes inside each d
 }
 ```
 
-Then grant whatever comes through, on the server:
+Then add a server script with your reward function. By the time it runs, the SDK has matched the launch to that day's config entry and checked it hasn't been granted already:
 
 ```lua
 local Overwolf = Gamebeast:GetService("Overwolf")
 
-Overwolf:OnReward(function(player, reward)
-	-- reward.kind is "streak" or "seasonPass", reward.day the day, reward.config your entry for it
-	GrantReward(player, reward.kind, reward.day, reward.config)
-end)
+--[[
+	reward.kind    "streak" or "seasonPass"
+	reward.day     the day the launch earned, e.g. 3
+	reward.config  your entry for that day, e.g. { coins = 200, items = { "SpeedBoost" } }
+
+	Return false (or error) if the reward couldn't be granted, e.g. their data hasn't loaded,
+	and it's offered again on their next launch.
+]]
+local function onOverwolfReward(player: Player, reward)
+	-- TODO: grant reward.config
+end
+
+Overwolf:OnReward(onOverwolfReward)
 ```
 
-`OnReward` runs once per reward a launch earns, including for players already in the server. Days with no entry in the config don't call it. Lookups are per player, so experiments on the config apply. Use `Overwolf:GetRewardsAsync(player)` to get the list on demand instead.
+`OnReward` runs once per reward a launch earns, including for players already in the server. Days with no entry in the config don't call it. Lookups are per player, so experiments on the config apply.
+
+The SDK records the last day it granted for each player and kind, in a DataStore (in memory in Studio, so every play session starts fresh). A relaunch the same day sends the same day again and is skipped. A lower day than last time means the streak reset or a new season began, so it's granted. Two servers can't both grant the same day. Anyone can put launch data on a Roblox link, so the SDK can't tell a real day from a made-up one; keep any single day's reward to something you'd be fine giving away.
 
 To keep rewards somewhere else, point each kind at a different path, and the day is added to the end of it:
 
@@ -93,8 +104,6 @@ Overwolf:SetRewardConfigPaths({
 	seasonPass = "SeasonPassRewards",      -- season pass day 3 is read from SeasonPassRewards.3
 })
 ```
-
-The launcher sends the same day on every launch that day, and anyone can put launch data on a Roblox link. Record which days a player has already been granted (in their saved data, say), and don't let a player skip ahead of the next day they're due.
 
 For the launch itself, whether or not it earns a reward, use `Overwolf:OnLaunchData(callback)` or `Overwolf:GetLaunchDataAsync(player)`. They give `{ source = "overwolf", streak?, seasonPass?, raw }`, where `raw` is the launch data exactly as the launcher sent it.
 

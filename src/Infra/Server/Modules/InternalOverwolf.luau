@@ -18,7 +18,10 @@
 
         Each day is looked up in a config the game's team defines (by default the "Overwolf" config,
         at `streak.<day>` and `seasonPass.<day>`), and whatever they put there is handed to
-        OnReward callbacks.
+        OnReward handlers, once. Grants are recorded per player in a DataStore (in memory in
+        Studio) as the last day granted per kind. A day that differs from it is granted: higher is
+        the next day, lower means the launcher reset the streak or started a new season. The same
+        day again, like a relaunch that day, is skipped.
 
 --]]
 
@@ -27,6 +30,7 @@ local InternalOverwolf = { }
 
 --= Roblox Services =--
 
+local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -35,6 +39,7 @@ local RunService = game:GetService("RunService")
 local Types = require(script.Parent.Parent.Parent.Types) ---@module Types
 local Utilities = require(script.Parent.Utilities) ---@module Utilities
 local Signal = require(script.Parent.Parent.Parent.Shared.Modules.Signal) ---@module Signal
+local SignalConnection = require(script.Parent.Parent.Parent.Shared.Modules.Signal.SignalConnection) ---@module SignalConnection
 local ServerGate = require(script.Parent.ServerGate) ---@module ServerGate
 local LaunchDataResolver = require(script.Parent.LaunchDataResolver) ---@module LaunchDataResolver
 local InternalConfigs = require(script.Parent.InternalConfigs) ---@module InternalConfigs
@@ -58,6 +63,8 @@ local ResolvedSignal = Signal.new()
 local OVERWOLF_SOURCES = { o = true, overwolf = true }
 -- LaunchDataResolver retries for up to 5 seconds, so this only trips if the player leaves first
 local RESOLVE_TIMEOUT = 15
+local CLAIM_STORE_NAME = "_Gamebeast_OverwolfRewards"
+local CLAIM_RETRIES = 2
 
 -- Reward kinds in the order OnReward reports them, with the launch data keys that carry their day
 local REWARD_KINDS = { "streak", "seasonPass" } :: { OverwolfRewardKind }
@@ -78,6 +85,16 @@ local ResolvedPlayers = {} :: { [Player] : boolean }
 local RewardConfigPaths = table.clone(DEFAULT_REWARD_CONFIG_PATHS)
 -- Config identifiers already warned about, so a missing config warns once per server
 local WarnedMissingConfigs = {} :: { [string] : boolean }
+
+type RewardHandler = (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> boolean?
+local RewardHandlers = {} :: { RewardHandler }
+-- Players whose current launch has been through the reward handlers
+local ProcessedPlayers = {} :: { [Player] : boolean }
+-- The last day granted per kind, by user id. Studio keeps it in memory so each session starts fresh
+local StudioClaims = {} :: { [string] : { [string] : number } }
+local ClaimStore : DataStore? = nil
+
+local ProcessRewards : (player : Player) -> ()
 
 --= Internal Functions =--
 
@@ -117,8 +134,111 @@ local function SetLaunchData(player : Player, launchData : OverwolfLaunchData?)
     ResolvedSignal:Fire(player)
 
     if launchData then
+        ProcessedPlayers[player] = nil
         LaunchDataSignal:Fire(player, launchData)
+        ProcessRewards(player)
     end
+end
+
+-- Runs `transform` on the player's claim record atomically. It returns the new record, or nil to keep it
+local function UpdateClaims(player : Player, transform : (record : { [string] : number }) -> { [string] : number }?) : boolean
+    local key = tostring(player.UserId)
+
+    if RunService:IsStudio() then
+        local updated = transform(table.clone(StudioClaims[key] or {}))
+        if updated then
+            StudioClaims[key] = updated
+        end
+        return true
+    end
+
+    local success, err = Utilities:PCallRetry(CLAIM_RETRIES, function()
+        if not ClaimStore then
+            ClaimStore = DataStoreService:GetDataStore(CLAIM_STORE_NAME)
+        end
+
+        (ClaimStore :: DataStore):UpdateAsync(key, function(record)
+            return transform(if type(record) == "table" then record else {})
+        end)
+    end)
+
+    if not success then
+        Utilities.GBWarn(`Couldn't update Overwolf reward claims for {player.Name}: {tostring(err)}`)
+    end
+    return success
+end
+
+-- Reserves the reward for the player. Returns whether it can be granted, and the day to roll back to
+local function ReserveReward(player : Player, reward : OverwolfReward) : (boolean, number?)
+    local reserved = false
+    local previousDay = nil
+
+    local success = UpdateClaims(player, function(record)
+        previousDay = record[reward.kind]
+        reserved = previousDay ~= reward.day
+        if not reserved then
+            return nil
+        end
+
+        record[reward.kind] = reward.day
+        return record
+    end)
+
+    return success and reserved, previousDay
+end
+
+local function ReleaseReward(player : Player, reward : OverwolfReward, previousDay : number?)
+    UpdateClaims(player, function(record)
+        -- Only if nothing has claimed a different day since
+        if record[reward.kind] ~= reward.day then
+            return nil
+        end
+
+        record[reward.kind] = previousDay
+        return record
+    end)
+end
+
+-- Runs every handler. Granted unless one errors or returns false
+local function RunRewardHandlers(player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) : boolean
+    local granted = true
+
+    for _, handler in table.clone(RewardHandlers) do
+        local success, result = pcall(handler, player, DeepCopy(reward), DeepCopy(launchData))
+        if not success then
+            Utilities.GBWarn(`Overwolf reward handler errored for {player.Name} ({reward.kind} day {reward.day}), so it will be offered again on their next launch: {tostring(result)}`)
+            granted = false
+        elseif result == false then
+            granted = false
+        end
+    end
+
+    return granted
+end
+
+function ProcessRewards(player : Player)
+    local launchData = LaunchDataByPlayer[player]
+    if ProcessedPlayers[player] or not launchData or #RewardHandlers == 0 then
+        return
+    end
+    ProcessedPlayers[player] = true
+
+    task.spawn(function()
+        for _, reward in InternalOverwolf:GetRewards(player, launchData) do
+            if not player:IsDescendantOf(Players) or #RewardHandlers == 0 then
+                return
+            end
+
+            local reserved, previousDay = ReserveReward(player, reward)
+            if not reserved then
+                continue
+            end
+
+            if not RunRewardHandlers(player, reward, launchData) then
+                ReleaseReward(player, reward, previousDay)
+            end
+        end
+    end)
 end
 
 local function ValidatePath(path : any, kind : string) : { string }
@@ -231,21 +351,20 @@ function InternalOverwolf:OnLaunchData(callback : (player : Player, launchData :
     return connection
 end
 
-function InternalOverwolf:OnReward(callback : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> ()) : RBXScriptConnection
-    local connection
-    connection = self:OnLaunchData(function(player : Player, launchData : OverwolfLaunchData)
-        for _, reward in self:GetRewards(player, launchData) do
-            -- Config lookups can yield, so the callback may have been disconnected or the player left.
-            -- `connection` is still nil while OnLaunchData replays players already in the server.
-            if (connection and not connection.Connected) or not player.Parent then
-                return
-            end
+function InternalOverwolf:OnReward(handler : RewardHandler) : RBXScriptConnection
+    table.insert(RewardHandlers, handler)
 
-            task.spawn(callback, player, reward, DeepCopy(launchData))
+    -- Players whose launch data came in before this was connected
+    for player in LaunchDataByPlayer do
+        ProcessRewards(player)
+    end
+
+    return SignalConnection.new(function()
+        local index = table.find(RewardHandlers, handler)
+        if index then
+            table.remove(RewardHandlers, index)
         end
-    end)
-
-    return connection
+    end) :: any
 end
 
 function InternalOverwolf:GetLaunchDataAsync(player : Player) : OverwolfLaunchData?
@@ -317,6 +436,7 @@ function InternalOverwolf:Init()
     ServerGate:OnPlayerRemoved(function(player : Player)
         LaunchDataByPlayer[player] = nil
         ResolvedPlayers[player] = nil
+        ProcessedPlayers[player] = nil
     end)
 end
 

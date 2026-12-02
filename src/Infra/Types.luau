@@ -128,7 +128,7 @@ export type OverwolfRewardConfigPaths = {
 }
 
 export type OverwolfService = {
-	OnReward : (self : OverwolfService, callback : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> ()) -> RBXScriptConnection,
+	OnReward : (self : OverwolfService, handler : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> boolean?) -> RBXScriptConnection,
 	GetRewardsAsync : (self : OverwolfService, player : Player) -> { OverwolfReward },
 	SetRewardConfigPaths : (self : OverwolfService, paths : OverwolfRewardConfigPaths) -> (),
 	OnLaunchData : (self : OverwolfService, callback : (player : Player, launchData : OverwolfLaunchData) -> ()) -> RBXScriptConnection,

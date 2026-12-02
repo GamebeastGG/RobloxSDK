@@ -29,23 +29,26 @@ type OverwolfReward = Types.OverwolfReward
 --= API Functions =--
 
 --[[
-    Calls `callback(player, reward, launchData)` for each reward a player's Overwolf launch earns,
+    Calls `handler(player, reward, launchData)` once for each reward a player's Overwolf launch earns,
     including for players already in the server. The launcher sends a streak day and/or a season pass
     day, and each is looked up in its reward config, by default the "Overwolf" config at
     `streak.<day>` and `seasonPass.<day>`. `reward.config` is whatever you put there. Days with no
     entry don't call it.
 
-    The launcher sends the same day on every launch that day, and anyone can put launch data on a
-    link, so record which days a player has been granted and don't skip them ahead.
+    The SDK records what it has granted, so the handler only has to grant. A relaunch the same day
+    doesn't call it again, and a lower day than last time (a reset streak or a new season) does. If
+    the handler errors or returns false, the reward isn't recorded and is offered again on the
+    player's next launch. Connect one handler, when the server starts.
 ]]
-function Overwolf:OnReward(callback : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> ()) : RBXScriptConnection
-    assert(type(callback) == "function", "Overwolf:OnReward expects a callback function.")
-    return InternalOverwolf:OnReward(callback)
+function Overwolf:OnReward(handler : (player : Player, reward : OverwolfReward, launchData : OverwolfLaunchData) -> boolean?) : RBXScriptConnection
+    assert(type(handler) == "function", "Overwolf:OnReward expects a handler function.")
+    return InternalOverwolf:OnReward(handler)
 end
 
 --[[
     Yields until the player's launch data has been read and configs have loaded, then returns the
-    rewards it earns (see OnReward). Empty if they weren't launched by an Overwolf launcher.
+    rewards its days look up to (see OnReward). Empty if they weren't launched by an Overwolf
+    launcher. It doesn't check or record what's been granted, so grant through OnReward.
 ]]
 function Overwolf:GetRewardsAsync(player : Player) : { OverwolfReward }
     return InternalOverwolf:GetRewardsAsync(player)
