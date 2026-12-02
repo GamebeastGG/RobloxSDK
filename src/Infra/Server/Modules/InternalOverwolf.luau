@@ -254,36 +254,6 @@ local function ValidatePath(path : any, kind : string) : { string }
     return table.clone(path)
 end
 
---[[
-    Starts listening for launch data the first time the game uses the Overwolf service, so games
-    that never do pay nothing for it. Nothing is missed by starting late: LaunchDataResolver keeps
-    every current player's launch data, so players already in the server are picked up here.
-]]
-local Started = false
-local function Start()
-    if Started then
-        return
-    end
-    Started = true
-
-    Utilities:OnPlayerAdded(function(player : Player)
-        LaunchDataResolver:OnResolved(player, function(launchData)
-            -- A simulated launch in Studio wins over the empty real one
-            if ResolvedPlayers[player] or not player:IsDescendantOf(Players) then
-                return
-            end
-
-            SetLaunchData(player, InternalOverwolf:Normalize(launchData))
-        end)
-    end)
-
-    ServerGate:OnPlayerRemoved(function(player : Player)
-        LaunchDataByPlayer[player] = nil
-        ResolvedPlayers[player] = nil
-        ProcessedPlayers[player] = nil
-    end)
-end
-
 --= API Functions =--
 
 --[[
@@ -369,8 +339,6 @@ function InternalOverwolf:GetRewards(player : Player, launchData : OverwolfLaunc
 end
 
 function InternalOverwolf:OnLaunchData(callback : (player : Player, launchData : OverwolfLaunchData) -> ()) : RBXScriptConnection
-    Start()
-
     local connection = LaunchDataSignal:Connect(callback)
 
     -- Players whose launch data came in before this was connected
@@ -384,8 +352,6 @@ function InternalOverwolf:OnLaunchData(callback : (player : Player, launchData :
 end
 
 function InternalOverwolf:OnReward(handler : RewardHandler) : RBXScriptConnection
-    Start()
-
     table.insert(RewardHandlers, handler)
 
     -- Players whose launch data came in before this was connected
@@ -402,8 +368,6 @@ function InternalOverwolf:OnReward(handler : RewardHandler) : RBXScriptConnectio
 end
 
 function InternalOverwolf:GetLaunchDataAsync(player : Player) : OverwolfLaunchData?
-    Start()
-
     if not ResolvedPlayers[player] then
         local thread = coroutine.running()
         local finished = false
@@ -444,7 +408,6 @@ end
 function InternalOverwolf:SimulateLaunchData(player : Player, launchData : { [string] : any }?)
     assert(RunService:IsStudio(), "Overwolf:SimulateLaunchData can only be used in Studio.")
     assert(typeof(player) == "Instance" and player:IsA("Player"), "Overwolf:SimulateLaunchData expects a Player.")
-    Start()
 
     -- Takes the friendly names (`streak`, `seasonPass`) or the launcher's (`st`, `sp`)
     local simulated = DeepCopy(launchData or {}) :: { [string] : any }
@@ -455,6 +418,26 @@ function InternalOverwolf:SimulateLaunchData(player : Player, launchData : { [st
     simulated.seasonPass = nil
 
     SetLaunchData(player, self:Normalize(simulated))
+end
+
+--= Initializers =--
+function InternalOverwolf:Init()
+    Utilities:OnPlayerAdded(function(player : Player)
+        LaunchDataResolver:OnResolved(player, function(launchData)
+            -- A simulated launch in Studio wins over the empty real one
+            if ResolvedPlayers[player] or not player:IsDescendantOf(Players) then
+                return
+            end
+
+            SetLaunchData(player, self:Normalize(launchData))
+        end)
+    end)
+
+    ServerGate:OnPlayerRemoved(function(player : Player)
+        LaunchDataByPlayer[player] = nil
+        ResolvedPlayers[player] = nil
+        ProcessedPlayers[player] = nil
+    end)
 end
 
 --= Return Module =--
