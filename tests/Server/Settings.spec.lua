@@ -96,6 +96,19 @@ return function()
             expect(string.find(notBoolean, "Expected true or false, got 1 (number)", 1, true)).to.be.ok()
         end)
 
+        it("should turn chat capture off and on at runtime", function()
+            Gamebeast:UpdateSettings({ chatCaptureEnabled = false })
+            expect(settings.chatCaptureEnabled).to.equal(false)
+
+            Gamebeast:UpdateSettings({ chatCaptureEnabled = true })
+            expect(settings.chatCaptureEnabled).to.equal(true)
+
+            expect(function()
+                Gamebeast:UpdateSettings({ chatCaptureEnabled = "off" })
+            end).to.throw()
+            expect(settings.chatCaptureEnabled).to.equal(true)
+        end)
+
         it("should refuse a key that is not a setting", function()
             expect(function()
                 Gamebeast:UpdateSettings({ statusPollRates = 60 })

@@ -7,6 +7,9 @@
 	Description:
 		Captures player chat messages and sends them as markers for sentiment analysis.
 		Only filtered text is sent. A message that fails filtering is dropped.
+		Off while the chatCaptureEnabled setting or the dashboard's switch says so: then no message
+		is filtered or sent, so a game Roblox has text-limited can stop the filter calls without
+		an SDK update.
 	
 --]]
 
@@ -25,6 +28,7 @@ local LocalizationService = game:GetService("LocalizationService")
 local Utilities = require(script.Parent.Parent.Utilities)
 local ServerGate = require(script.Parent.Parent.ServerGate) ---@module ServerGate
 local EngagementMarkers = require(script.Parent.Parent.EngagementMarkers) ---@module Markers
+local Updater = require(script.Parent.Parent.Updater) ---@module Updater
 
 --= Types =--
 
@@ -44,6 +48,12 @@ local EngagementMarkers = require(script.Parent.Parent.EngagementMarkers) ---@mo
 function SentimentCapture:Init()
 	ServerGate:OnPlayerAdded(function(player, cleaner)
 		cleaner:Add(player.Chatted:Connect(function(message) -- Auto disconnected on player leave
+			-- Checked per message so either switch applies to a running server, and before filtering
+			-- so a disabled game makes no filter calls
+			if not Updater:IsChatCaptureEnabled() then
+				return
+			end
+
 			local position
 
 			-- Broadcast filtering is the strictest level, since the text leaves the game

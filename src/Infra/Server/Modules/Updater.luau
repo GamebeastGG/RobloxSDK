@@ -92,6 +92,12 @@ local PollingIntervalSeconds : number? = nil
 local PollingJitterRatio = 0
 
 --[[
+	The dashboard's chat capture switch for this environment, from the latest bootstrap or status.
+	Absent from the payload means on: only Roblox projects send it, and older backends don't.
+]]
+local RemoteChatCaptureEnabled = true
+
+--[[
 	Hash of the last fully applied status snapshot, sent as ?hash= so an unchanged one answers 304.
 	Only set after a full apply, or a 304 would hide changes never applied. Not seeded from the
 	bootstrap hash, which covers a different payload.
@@ -201,6 +207,28 @@ function Updater:GetPollDelay(jitterRoll : number?) : number
 	return interval * (1 + (jitterRoll or math.random()) * PollingJitterRatio)
 end
 
+--[[
+	Stores the dashboard's chat capture switch from a bootstrap or status response. Anything but a
+	boolean counts as absent, which means on.
+]]
+function Updater:SetChatCaptureDirective(chatCaptureEnabled : boolean?)
+	if chatCaptureEnabled ~= nil and type(chatCaptureEnabled) ~= "boolean" then
+		Utilities.GBLog("Ignoring malformed chat capture switch:", chatCaptureEnabled)
+		chatCaptureEnabled = nil
+	end
+
+	local enabled = chatCaptureEnabled ~= false
+	if enabled ~= RemoteChatCaptureEnabled then
+		Utilities.GBLog(`Chat capture turned {if enabled then "on" else "off"} from the dashboard`)
+	end
+	RemoteChatCaptureEnabled = enabled
+end
+
+-- Whether chat is captured: only while both the chatCaptureEnabled setting and the dashboard allow it.
+function Updater:IsChatCaptureEnabled() : boolean
+	return RemoteChatCaptureEnabled and DataCache:Get("Settings").chatCaptureEnabled ~= false
+end
+
 -- Composes and applies a config's server view, plus per-player views for players with experiment
 -- overlays. `oldPrivacy` is only passed when the config's base just changed.
 function Updater:ComposeAndApplyConfig(configId : number, init : boolean?, oldPrivacy : { {string} }?)
@@ -250,6 +278,7 @@ end
 -- (bounded by the initial assignment wait), then composes and applies all views.
 function Updater:ApplyBootstrap(bootstrap, init : boolean?)
 	self:SetPollingDirective(bootstrap.polling)
+	self:SetChatCaptureDirective(bootstrap.chatCaptureEnabled)
 
 	-- Register config base documents, keeping old privacy for transition diffing
 	local oldPrivacyByConfigId = {}
@@ -303,6 +332,7 @@ end
 function Updater:ApplyStatus(status) : boolean
 	-- Read before the refetches below, so a directive shedding load still lands if they fail
 	self:SetPollingDirective(status.polling)
+	self:SetChatCaptureDirective(status.chatCaptureEnabled)
 
 	local knownHashes = InternalConfigs:GetConfigHashes()
 	local seenConfigIds = {}

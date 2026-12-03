@@ -52,6 +52,18 @@ Relevant `sdkSettings`:
 
 In Studio, any rate you leave out of `sdkSettings` defaults faster, so dashboard edits show up quickly while you test: `markerFlushRate` 2s, `statusPollRate` 5s, `assignmentRefreshRate` 10s and `serverReportRate` 10s. Rates you set yourself are used as given, in Studio and in live servers.
 
+## Chat capture
+The SDK records each player chat message as a `Chat` marker, passed through Roblox text filtering first, for Community Pulse sentiment. Two switches turn it off, and capture runs only while both allow it:
+
+- **Dashboard:** *Project Environment Settings → Capture Player Chat*, per environment. Servers pick it up on their next status poll, with no republish. Use it if Roblox has put a [temporary text limit](https://create.roblox.com/docs/ui/temporary-limits) on your game.
+- **Code:** the `chatCaptureEnabled` setting (default `true`), in `sdkSettings` or at runtime:
+
+```lua
+Gamebeast:UpdateSettings({ chatCaptureEnabled = false })
+```
+
+While capture is off, chat messages are neither filtered nor sent.
+
 ## Overwolf rewards
 Overwolf launchers open your experience with launch data carrying the day the launch earns: a daily **streak** day (only on your streak experience's own links, while its campaign runs) and/or a **season pass** day (on every launcher link while a season is live). The SDK looks each day up in a Gamebeast config, so your team defines what each day grants and can change it from the dashboard without a release.
 

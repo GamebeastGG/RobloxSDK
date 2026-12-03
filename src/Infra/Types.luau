@@ -18,7 +18,10 @@ type SDKSettings = {
 	-- how dashboard assignment changes reach a live server.
 	assignmentRefreshRate : number,
 	-- Seconds between server state reports (players, server and client performance) to the backend.
-	serverReportRate : number
+	serverReportRate : number,
+	-- Captures player chat as Chat markers (default true). The dashboard can also turn capture off
+	-- per environment; it runs only while both allow it.
+	chatCaptureEnabled : boolean
 }
 export type ServerSetupConfig = {
 	key : string | Secret,
@@ -35,7 +38,8 @@ export type RuntimeSDKSettings = {
 	markerFlushRate : number?,
 	statusPollRate : number?,
 	assignmentRefreshRate : number?,
-	serverReportRate : number?
+	serverReportRate : number?,
+	chatCaptureEnabled : boolean?
 }
 
 --NOTE: The real JSON type doesn't render cleanly in Roblox intellisense, so this is simplified.
