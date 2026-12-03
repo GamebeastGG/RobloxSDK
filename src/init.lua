@@ -143,6 +143,12 @@ local DEFAULT_SETTINGS = {
 		-- Capped under a minute, since concurrent player counts are built per minute from these reports
 		validator = SecondsValidator(10, 45),
 	},
+	-- Whether player chat is captured as Chat markers. The dashboard's per-environment switch can
+	-- also turn it off; capture runs only while both allow it.
+	chatCaptureEnabled = {
+		value = true,
+		validator = BooleanValidator,
+	},
 }
 
 -- Refused by :UpdateSettings(). They pick the backend, and data already loaded stays keyed to the old one.
