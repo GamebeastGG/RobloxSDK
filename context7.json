@@ -1,0 +1,17 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Gamebeast Roblox SDK",
+  "description": "Gamebeast is analytics and experimentation for apps, websites, and games. This is its Roblox SDK: analytics markers, purchase tracking, remote configurations, A/B test experiments with player and server targeting, cohorts, chat capture for sentiment, and Overwolf launcher rewards, with services from Gamebeast:GetService.",
+  "folders": [],
+  "excludeFolders": [
+    "tests",
+    ".github"
+  ],
+  "rules": [
+    "Install with Wally (gamebeast = \"gamebeast-gg/gamebeast@1.0.0\") or the Gamebeast Studio plugin, which puts the Gamebeast module in ReplicatedStorage.",
+    "Call Gamebeast:Setup({ key = \"<SDK key>\" }) in a server script and Gamebeast:Setup() in a client script. Enable Allow HTTP Requests in Game Settings > Security.",
+    "Get services with Gamebeast:GetService(\"Markers\"), \"Configs\", \"Experiments\", or \"Cohorts\".",
+    "Configuration paths are arrays that start with the configuration alias, for example Configs:Get({\"MyConfig\", \"spawn\", \"rate\"}).",
+    "Track Robux purchases with Markers:SendNewPurchaseGrantedMarker(receiptInfo) after the purchase is granted."
+  ]
+}
