@@ -27,6 +27,7 @@ local Utilities = require(script.Parent.Utilities)
 local DataCache = require(script.Parent.Parent.Parent.Shared.Modules.DataCache)
 local ServerGate = require(script.Parent.ServerGate) ---@module ServerGate
 local GBRequests = require(script.Parent.GBRequests) ---@module GBRequests
+local SafeRetry = require(script.Parent.SafeRetry) ---@module SafeRetry
 local Experiments = require(script.Parent.InternalExperiments) ---@module InternalExperiments
 local InternalConfigs = require(script.Parent.InternalConfigs) ---@module InternalConfigs
 local SignalConnection = require(script.Parent.Parent.Parent.Shared.Modules.Signal.SignalConnection) ---@module SignalConnection
@@ -44,6 +45,11 @@ local CLIENT_DATA_TIMEOUT = RunService:IsStudio() and 10 or 45
 local MAX_EVENT_QUEUE_SIZE = 1000
 local QUEUE_CHECK_TIME = 5
 local MAX_REJECTION_REASONS_LOGGED = 5
+-- A batch turned away with a retry-safe 503 is resent up to this many times, then goes to
+-- MarkersFailed like any other failure
+local MAX_SAFE_RESENDS = 3
+-- Batches waiting to be resent at once. More go to MarkersFailed, so a long outage can't grow memory
+local MAX_WAITING_BATCHES = 5
 local ALLOWED_VALUE_TYPES = {
 	["string"] = true,
 	["number"] = true,
@@ -64,6 +70,10 @@ local MarkerQueue = {}
 local SessionIds = ServerGate:GetCache() -- Cleared on player leave
 local LastEventReportTime = 0
 local ClientInfoWarned = false
+-- Batches waiting to be resent, by the thread that will resend them
+local WaitingBatches = {}
+local WaitingBatchCount = 0
+local ShuttingDown = false
 
 
 --= Public Variables =--
@@ -119,68 +129,100 @@ end
 
 EngagementMarkers.MarkersFailed = Signal.new()
 
+local PostMarkers
+
+-- Nothing in a batch turned away with a retry-safe 503 was stored, so it can be sent again later
+local function ScheduleResend(markers : {any}, attempt : number, responseHeaders : {[string] : string}?) : boolean
+	if ShuttingDown or attempt >= MAX_SAFE_RESENDS or WaitingBatchCount >= MAX_WAITING_BATCHES then
+		return false
+	end
+
+	local delay = SafeRetry:GetDelay(responseHeaders, attempt + 1)
+	local thread
+	thread = task.delay(delay, function()
+		WaitingBatches[thread] = nil
+		WaitingBatchCount -= 1
+		PostMarkers(markers, false, attempt + 1)
+	end)
+	WaitingBatches[thread] = markers
+	WaitingBatchCount += 1
+
+	Utilities.GBWarn(`Gamebeast is busy, resending {#markers} markers in {math.ceil(delay)}s.`)
+	return true
+end
+
+-- attempt counts the resends of this batch so far
+PostMarkers = function(markers : {any}, isCustomQueue : boolean, attempt : number) : (boolean, {[string] : any}?)
+	local data = {
+		markers = markers
+	}
+
+	local success, responseBody, statusCode, responseHeaders = GBRequests:GBRequestAsync("v1/markers", data)
+
+	-- A successful batch can still have some markers rejected (invalid shape, subscription limits)
+	if success and responseBody and (responseBody.rejectedMarkersCount or 0) > 0 then
+		local reasons = {}
+		for index, rejected in responseBody.rejectedMarkers or {} do
+			if index > MAX_REJECTION_REASONS_LOGGED then
+				break
+			end
+			local markerType = type(rejected.marker) == "table" and rejected.marker.type or "unknown"
+			table.insert(reasons, `{markerType}: {rejected.reason}`)
+		end
+
+		Utilities.GBWarn(`{responseBody.rejectedMarkersCount} of the {#data.markers} markers sent were rejected by Gamebeast: {table.concat(reasons, "; ")}`)
+	end
+
+	if not success then
+		-- The developer's own retries aren't resent too: they would go out twice
+		if not isCustomQueue and SafeRetry:IsRetrySafe(statusCode, responseHeaders) and ScheduleResend(markers, attempt, responseHeaders) then
+			return false, responseBody
+		end
+
+		-- Any other failure may have stored part of the batch, and the backend doesn't de-duplicate, so
+		-- it isn't resent here. The valid markers go to the developer through MarkersFailed instead.
+		local toRetry = {}
+		local invalidMarkerCount = 0
+		for _, marker in data.markers do
+			if not isMarkerDataValid(marker) then
+				invalidMarkerCount += 1
+				continue
+			end
+			
+			if not isCustomQueue then
+				table.insert(toRetry, marker)
+			end
+		end
+
+		if toRetry[1] then
+			EngagementMarkers.MarkersFailed:Fire(toRetry)
+		end
+
+		if invalidMarkerCount > 0 then
+			Utilities.GBWarn(`{invalidMarkerCount} of the {#data.markers} sent are invalid and will not be retried.`)
+		end
+
+		if responseBody and responseBody.errorCode and DROP_MARKER_CODES[responseBody.errorCode] then
+			return false, responseBody -- Rejected for a known reason, skip the generic warning
+		end
+
+		Utilities.GBWarn("Failed to send engagement markers to Gamebeast.")
+	end
+	return success, responseBody
+end
+
 -- Send batch to GB
 function EngagementMarkers:SendMarkers(queue : {any}?) : (boolean, {[string] : any}?)
 	local isCustomQueue = queue ~= nil
 	queue = queue or MarkerQueue
 	if #queue > 0 then
 		LastEventReportTime = tick()
-		
-		local data = {
-			markers = queue
-		}
 
 		if not isCustomQueue then
 			MarkerQueue = {}
 		end
-		
-		local success, responseBody = GBRequests:GBRequestAsync("v1/markers", data)
 
-		-- A successful batch can still have some markers rejected (invalid shape, subscription limits)
-		if success and responseBody and (responseBody.rejectedMarkersCount or 0) > 0 then
-			local reasons = {}
-			for index, rejected in responseBody.rejectedMarkers or {} do
-				if index > MAX_REJECTION_REASONS_LOGGED then
-					break
-				end
-				local markerType = type(rejected.marker) == "table" and rejected.marker.type or "unknown"
-				table.insert(reasons, `{markerType}: {rejected.reason}`)
-			end
-
-			Utilities.GBWarn(`{responseBody.rejectedMarkersCount} of the {#data.markers} markers sent were rejected by Gamebeast: {table.concat(reasons, "; ")}`)
-		end
-
-		if not success then
-			-- Not resent here, the valid markers go to the developer through MarkersFailed to retry.
-			-- Resending here too would duplicate them, since the backend doesn't de-duplicate.
-			local toRetry = {}
-			local invalidMarkerCount = 0
-			for _, marker in data.markers do
-				if not isMarkerDataValid(marker) then
-					invalidMarkerCount += 1
-					continue
-				end
-				
-				if not isCustomQueue then
-					table.insert(toRetry, marker)
-				end
-			end
-
-			if toRetry[1] then
-				self.MarkersFailed:Fire(toRetry)
-			end
-
-			if invalidMarkerCount > 0 then
-				Utilities.GBWarn(`{invalidMarkerCount} of the {#data.markers} sent are invalid and will not be retried.`)
-			end
-
-			if responseBody and responseBody.errorCode and DROP_MARKER_CODES[responseBody.errorCode] then
-				return false, responseBody -- Rejected for a known reason, skip the generic warning
-			end
-
-			Utilities.GBWarn("Failed to send engagement markers to Gamebeast.")
-		end
-		return success, responseBody
+		return PostMarkers(queue, isCustomQueue, 0)
 	end
 
 	return true
@@ -444,9 +486,19 @@ function EngagementMarkers:Init()
 	end)
 
 	GBRequests:OnFinalRequestCall(function()
+		ShuttingDown = true
+
 		for _, data in WaitingPlayerMarkers do
 			data.resolved(true)
 		end
+
+		-- Batches waiting to be resent go out now with the rest; their timers would outlast the server
+		for thread, markers in WaitingBatches do
+			task.cancel(thread)
+			table.move(markers, 1, #markers, #MarkerQueue + 1, MarkerQueue)
+		end
+		table.clear(WaitingBatches)
+		WaitingBatchCount = 0
 
 		self:SendMarkers()
 

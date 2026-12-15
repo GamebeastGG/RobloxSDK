@@ -116,8 +116,8 @@ function GBRequests:GBRequest(requestRoute : string, args : {[string] : any}, he
 end
 
 --YEILDS
--- Returns success, the parsed body if any, and the status code if a response came back.
-function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any}, headerOverrides : {[string] : any}?, maxRetries : number?) : (boolean, any?, number?)
+-- Returns success, the parsed body if any, and the status code and headers if a response came back.
+function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any}, headerOverrides : {[string] : any}?, maxRetries : number?) : (boolean, any?, number?, {[string] : string}?)
 	local authKey = YeildForKey() -- Setup sets the key and settings together
 	local GBDomain, requestMethod = GetEndpointForRequest(requestRoute)
 	
@@ -198,6 +198,7 @@ function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any
 
 	local success = requestSuccess and response.Success or false
 	local statusCode = response and response.StatusCode or nil
+	local responseHeaders = response and response.Headers or nil
 	if response and #response.Body > 0 then
 		if (statusCode == 401 or statusCode == 403) and not KeyWarningGiven then
 			Utilities.GBWarn("Gamebeast project key invalid or not set! Set your project key in the :Setup method.")
@@ -214,10 +215,10 @@ function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any
 			Utilities.GBWarn("Request failed ("..statusCode.. ") | ".. requestRoute .." | "..(bodyParsed and bodyParsed.message or "Unknown error"))
 		end
 
-		return success, bodyParsed, statusCode
+		return success, bodyParsed, statusCode, responseHeaders
 	end
 
-	return success, nil, statusCode
+	return success, nil, statusCode, responseHeaders
 end
 
 --= Initializers =--
