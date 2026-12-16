@@ -55,7 +55,7 @@ function Markers:SendNewPurchaseGrantedMarker(recieptInfo : {[string] : number |
 end
 
 function Markers:OnMarkersFailed(callback : (failedMarkers : { {[string] : any} } ) -> ()) : RBXScriptConnection
-    -- Fired with the valid markers from a batch that failed to send
+    -- Fired with the valid markers from a batch that failed to send and that the SDK won't resend itself
     return EngagementMarkers.MarkersFailed:Connect(callback)
 end
 

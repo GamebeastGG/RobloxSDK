@@ -20,6 +20,7 @@ local RunService = game:GetService("RunService")
 --= Dependencies =--
 
 local Utilities = require(script.Parent.Utilities)
+local SafeRetry = require(script.Parent.SafeRetry) ---@module SafeRetry
 local DataCache = require(script.Parent.Parent.Parent.Shared.Modules.DataCache)
 local Signal = require(script.Parent.Parent.Parent.Shared.Modules.Signal) ---@module Signal
 local MetaData = require(script.Parent.Parent.Parent.MetaData) ---@module MetaData
@@ -49,6 +50,12 @@ local ENDPOINTS = {
 local ENVIRONMENT_MAP = {
 	["production"] = "false",
 	["studio"] = "true",
+}
+-- Routes whose requests the backend doesn't de-duplicate. A request to one is resent after a thrown
+-- error only if the error came before it was sent (SafeRetry:WasNeverSent): a timeout can come
+-- after the backend stored it.
+local NOT_DEDUPLICATED_ROUTES = {
+	["v1/markers"] = true,
 }
 --= Object References =--
 
@@ -116,8 +123,8 @@ function GBRequests:GBRequest(requestRoute : string, args : {[string] : any}, he
 end
 
 --YEILDS
--- Returns success, the parsed body if any, and the status code if a response came back.
-function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any}, headerOverrides : {[string] : any}?, maxRetries : number?) : (boolean, any?, number?)
+-- Returns success, the parsed body if any, and the status code and headers if a response came back.
+function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any}, headerOverrides : {[string] : any}?, maxRetries : number?) : (boolean, any?, number?, {[string] : string}?)
 	local authKey = YeildForKey() -- Setup sets the key and settings together
 	local GBDomain, requestMethod = GetEndpointForRequest(requestRoute)
 	
@@ -184,20 +191,38 @@ function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any
 
 	RequestProcessingCount += 1
 
-	-- Send request
-	local response, requestSuccess = Utilities.promiseReturn(maxRetries or 1, function()
-		return HttpService:RequestAsync({
-			Url = url,
-			Method = requestMethod,
-			Headers = headers,
-			Body = requestBody
-		})
-	end)
+	-- Send request. A thrown error (no response at all) is resent straight away, up to maxRetries
+	-- times, except where NOT_DEDUPLICATED_ROUTES says it could duplicate data.
+	local attempts = (maxRetries or 1) + 1
+	local response, requestSuccess
+	for attempt = 1, attempts do
+		local didRequest, result = pcall(function()
+			return HttpService:RequestAsync({
+				Url = url,
+				Method = requestMethod,
+				Headers = headers,
+				Body = requestBody
+			})
+		end)
+
+		if didRequest then
+			response, requestSuccess = result, true
+			break
+		end
+
+		if attempt == attempts or (NOT_DEDUPLICATED_ROUTES[requestRoute] and not SafeRetry:WasNeverSent(result)) then
+			Utilities.GBWarn(`Request to {requestRoute} failed:`, result)
+			break
+		end
+
+		task.wait()
+	end
 
 	RequestProcessingCount -= 1
 
 	local success = requestSuccess and response.Success or false
 	local statusCode = response and response.StatusCode or nil
+	local responseHeaders = response and response.Headers or nil
 	if response and #response.Body > 0 then
 		if (statusCode == 401 or statusCode == 403) and not KeyWarningGiven then
 			Utilities.GBWarn("Gamebeast project key invalid or not set! Set your project key in the :Setup method.")
@@ -214,10 +239,10 @@ function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any
 			Utilities.GBWarn("Request failed ("..statusCode.. ") | ".. requestRoute .." | "..(bodyParsed and bodyParsed.message or "Unknown error"))
 		end
 
-		return success, bodyParsed, statusCode
+		return success, bodyParsed, statusCode, responseHeaders
 	end
 
-	return success, nil, statusCode
+	return success, nil, statusCode, responseHeaders
 end
 
 --= Initializers =--

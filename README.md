@@ -63,6 +63,11 @@ By default the SDK sends to `studio` (development) in Studio and to `production`
 Gamebeast:Setup({ key = SDK_KEY, sdkSettings = { environment = "staging" } })
 ```
 
+## When a marker batch fails
+When Gamebeast is overloaded it can turn a batch away before storing any of it, and says so. The SDK resends those batches itself, up to 3 times, waiting at least as long as Gamebeast asks and then backing off. At most 5 batches wait at once, and at shutdown they go out with the final flush.
+
+A batch that never left the server (for example, the connection to Gamebeast failed) is sent once more straight away. Any other failure, a timeout included, may have stored part of the batch, and Gamebeast doesn't de-duplicate markers, so the SDK never resends it. Those markers, and batches that are still turned away after 3 resends, go to `Markers:OnMarkersFailed`. You decide whether to send them again with `Markers:RetryFailedMarkersAsync`.
+
 ## Chat capture
 The SDK records each player chat message as a `Chat` marker, passed through Roblox text filtering first, for Community Pulse sentiment. Two switches turn it off, and capture runs only while both allow it:
 
