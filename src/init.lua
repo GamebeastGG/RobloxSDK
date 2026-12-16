@@ -115,9 +115,10 @@ local DEFAULT_SETTINGS = {
 	environment = {
 		value = nil,
 		validator = function(val)
-			-- Markers, server reports and cohorts only know these two, so a custom one would split a game's data
-			if val ~= nil and val ~= "production" and val ~= "studio" then
-				return false, `Expected "production", "studio" or nil, got {DescribeValue(val)}.`
+			-- "production", "studio" (development), or a custom environment's key from the dashboard,
+			-- e.g. "staging". Every request names it; the backend refuses one the project lacks.
+			if val ~= nil and (type(val) ~= "string" or string.match(val, "^%s*$")) then
+				return false, `Expected an environment key such as "production", "studio" or "staging", or nil, got {DescribeValue(val)}.`
 			end
 			return true
 		end

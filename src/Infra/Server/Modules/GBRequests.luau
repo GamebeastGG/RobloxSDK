@@ -137,8 +137,9 @@ function GBRequests:GBRequestAsync(requestRoute : string, args : {[string] : any
 		isStudioHeader = ENVIRONMENT_MAP[targetEnvironment]
 	end
 
-	-- Backend enforces header presence unless noted. "environment" is for v2 routes, where "studio"
-	-- means development. "isstudio" is for v1 routes.
+	-- Backend enforces header presence unless noted. "environment" names the environment on every
+	-- route ("studio" means development), and wins over "isstudio" on v1 routes. "isstudio" is what v1
+	-- read before; a custom environment has no value for it, so it follows Studio there.
 	local headers = {
 		["authorization"] = authKey,
 		["isstudio"] = isStudioHeader,
