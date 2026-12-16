@@ -1,14 +1,18 @@
 # [Gamebeast](https://gamebeast.gg/) Roblox SDK
-*Documentation: https://docs.gamebeast.gg/*
 
-This SDK is intended for use with the Roblox platform.
+Add analytics, experiments, and remote config to your Roblox experience in one step.
 
-## What is Gamebeast?
-Gamebeast specializes in providing real-time analytics and tools for user engagement, allowing developers to make data-driven decisions to enhance their games.
+Add it with [Wally](https://wally.run/package/gamebeast-gg/gamebeast), under `[dependencies]` in `wally.toml`:
 
-From the Gamebeast dashboard, developers can automatically detect player pain points and make live updates to their experience. By making adjustments that are seamless to their users, the experience is optimized for engagement, boosting developer revenue.
+```toml
+gamebeast = "gamebeast-gg/gamebeast@1.0.0"
+```
 
+Or install the [Gamebeast Studio plugin](https://create.roblox.com/store/asset/15951241108) from the Creator Store, open **Manage**, and press **SDK**.
 
+Docs: https://docs.gamebeast.gg/sdk/roblox. AI agents can set it up for you through the [Gamebeast MCP server](https://docs.gamebeast.gg/docs/mcp).
+
+## Features
 Some of the key features Gamebeast provides include:
 - **Remote Configurations**: Easily manage and update configurations in real-time without needing to push new game versions.
 - **Engagement Markers**: Track player interactions and events to understand how players are engaging with your experience.
