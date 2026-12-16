@@ -7,8 +7,10 @@ type SDKSettings = {
 	sdkDebugEnabled : boolean,
 	-- Custom URL for the SDK, if any.
 	customUrl : string | nil,
-	-- Environment the SDK is set to. Defaults to "studio" in Studio and "production" in live servers.
-	environment : ("production" | "studio")?,
+	-- Environment the SDK is set to: "production", "studio" (development), or a custom
+	-- environment's key from the dashboard, e.g. "staging". Defaults to "studio" in Studio and
+	-- "production" in live servers.
+	environment : string?,
 	-- Seconds between engagement marker batch flushes to the backend.
 	markerFlushRate : number,
 	-- Seconds between status polls for config and experiment changes. A floor: Gamebeast can ask

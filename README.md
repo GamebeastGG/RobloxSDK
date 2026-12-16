@@ -52,6 +52,13 @@ Relevant `sdkSettings`:
 
 In Studio, any rate you leave out of `sdkSettings` defaults faster, so dashboard edits show up quickly while you test: `markerFlushRate` 2s, `statusPollRate` 5s, `assignmentRefreshRate` 10s and `serverReportRate` 10s. Rates you set yourself are used as given, in Studio and in live servers.
 
+## Environments
+By default the SDK sends to `studio` (development) in Studio and to `production` in live servers. Set `environment` in `sdkSettings` to pick one yourself: `"production"`, `"studio"`, or the key of a custom environment from the dashboard (*Project settings → Environments*), such as `"staging"`. Configurations, experiments, markers, cohorts and server reports all go to it. If the project has no environment with that key, or the SDK key isn't granted it, Gamebeast refuses the SDK's requests, so check the key in the dashboard.
+
+```lua
+Gamebeast:Setup({ key = SDK_KEY, sdkSettings = { environment = "staging" } })
+```
+
 ## Chat capture
 The SDK records each player chat message as a `Chat` marker, passed through Roblox text filtering first, for Community Pulse sentiment. Two switches turn it off, and capture runs only while both allow it:
 
