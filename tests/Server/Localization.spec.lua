@@ -9,6 +9,21 @@ return function()
     -- Nil in an empty server, which resolves both fields to "unknown" and covers the same paths
     local player = game.Players:GetPlayers()[1]
 
+    describe("ConvertLocaleToISO", function()
+        it("should keep the language of a locale ID", function()
+            expect(LocalizationCache:ConvertLocaleToISO("en-us")).to.equal("en")
+            expect(LocalizationCache:ConvertLocaleToISO("pt-br")).to.equal("pt")
+            expect(LocalizationCache:ConvertLocaleToISO("zh-cjv")).to.equal("zh")
+            expect(LocalizationCache:ConvertLocaleToISO("ES-MX")).to.equal("es")
+        end)
+
+        -- Gamebeast accepts ISO 639-1 codes only, and Filipino has none
+        it("should report Filipino as Tagalog", function()
+            expect(LocalizationCache:ConvertLocaleToISO("fil-ph")).to.equal("tl")
+            expect(LocalizationCache:ConvertLocaleToISO("fil")).to.equal("tl")
+        end)
+    end)
+
     describe("OnResolved", function()
         it("should not yield the caller", function()
             local thread = coroutine.create(function()

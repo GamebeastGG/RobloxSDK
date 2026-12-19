@@ -41,9 +41,15 @@ local ResolvedSignal = Signal.new()
 
 --= Constants =--
 
+-- Roblox languages whose code isn't ISO 639-1, which Gamebeast stores. Filipino (fil-ph) is
+-- ISO 639-2 only; Tagalog (tl) is the closest 639-1 code.
+local LANGUAGE_ALIASES : { [string] : string } = {
+    fil = "tl",
+}
+
 local function ConvertLocaleToISO(localeId : string) : string
-    local locale = string.split(localeId, "-")
-    return string.lower(locale[1])
+    local language = string.lower(string.split(localeId, "-")[1])
+    return LANGUAGE_ALIASES[language] or language
 end
 
 -- Both yield, and either can fail for a player who just joined
@@ -159,6 +165,13 @@ local function WaitForField(player : Player, field : string) : string
 end
 
 --= API Functions =--
+
+--[[
+    The ISO 639-1 language code for a Roblox locale ID: "en-us" -> "en", "fil-ph" -> "tl".
+]]
+function LocalizationCache:ConvertLocaleToISO(localeId : string) : string
+    return ConvertLocaleToISO(localeId)
+end
 
 --[[
     Calls back with both fields once resolved. If both are cached, the callback runs before this
